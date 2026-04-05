@@ -1,11 +1,27 @@
 {
   "name": "gunluk-app",
   "version": "1.0.0",
+  "description": "Melih Emre'nin Gunlugu",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "com.melihemre.gunluk",
+    "productName": "Melihin Gunlugu",
+    "directories": {
+      "output": "dist"
+    },
+    "linux": {
+      "target": "AppImage"
+    },
+    "win": {
+      "target": "portable"
+    }
   },
   "devDependencies": {
-    "electron": "^30.0.0"
+    "electron": "^30.0.0",
+    "electron-builder": "^24.13.3"
   }
 }
