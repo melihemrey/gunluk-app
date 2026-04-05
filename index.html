@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>DevJournal Custom - Kişisel Not Defteri</title>
+    <style>
+        /* VARSAYILAN RENKLER */
+        :root {
+            --bg: #1e1e1e;
+            --sidebar: #252526;
+            --text: #cccccc;
+            --accent: #3d5afe;
+            --line-num: #858585;
+            --border: #333333;
+            --font-family: 'Fira Code', monospace;
+        }
+        body {
+            margin: 0; font-family: var(--font-family);
+            background: var(--bg); color: var(--text);
+            display: flex; height: 100vh; overflow: hidden;
+        }
+
+        /* SIDEBAR & SETTINGS */
+        #sidebar {
+            width: 280px; background: var(--sidebar);
+            display: flex; flex-direction: column; border-right: 1px solid var(--border);
+        }
+        .sidebar-header { padding: 15px; border-bottom: 1px solid var(--border); }
+        #new-note-btn {
+            width: 100%; padding: 10px; background: var(--accent);
+            color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold;
+        }
+        #note-list { flex: 1; overflow-y: auto; list-style: none; padding: 0; margin: 0; }
+        .note-item { padding: 12px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+        .note-item.active { border-left: 4px solid var(--accent); background: rgba(255,255,255,0.05); }
+
+        /* AYARLAR PANELİ (Sidebar Altında) */
+        .settings-panel {
+            padding: 15px; background: rgba(0,0,0,0.2); border-top: 1px solid var(--border);
+            font-size: 12px;
+        }
+        .setting-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        input[type="color"] { border: none; width: 25px; height: 25px; cursor: pointer; background: transparent; }
+        select { background: #333; color: white; border: 1px solid var(--border); border-radius: 3px; font-size: 11px; }
+
+        /* EDITOR */
+        #main-content { flex: 1; display: flex; flex-direction: column; background: var(--bg); }
+        .editor-header { padding: 15px 30px; border-bottom: 1px solid var(--border); }
+        #note-title {
+            background: transparent; border: none; color: var(--text);
+            font-size: 22px; font-weight: bold; outline: none; width: 100%;
+        }
+        .editor-container { display: flex; flex: 1; overflow: hidden; line-height: 1.6; }
+        #line-numbers {
+            width: 45px; background: var(--sidebar); color: var(--line-num);
+            text-align: right; padding: 20px 10px; user-select: none; border-right: 1px solid var(--border);
+        }
+        #note-body {
+            flex: 1; background: transparent; border: none; color: var(--text);
+            padding: 20px; outline: none; resize: none; font-family: inherit; font-size: 16px;
+        }
+        .status-bar { padding: 5px 20px; background: var(--accent); color: white; font-size: 11px; display: flex; justify-content: space-between; }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <div class="sidebar-header">
+        <button id="new-note-btn">+ YENİ DOSYA</button>
+    </div>
+    <ul id="note-list"></ul>
+
+    <div class="settings-panel">
+        <strong style="display:block; margin-bottom:10px;">Görünüm Ayarları</strong>
+        <div class="setting-row">
+            <span>Arka Plan:</span>
+            <input type="color" id="color-bg" value="#1e1e1e">
+        </div>
+        <div class="setting-row">
+            <span>Yazı Rengi:</span>
+            <input type="color" id="color-text" value="#cccccc">
+        </div>
+        <div class="setting-row">
+            <span>Vurgu (Buton):</span>
+            <input type="color" id="color-accent" value="#3d5afe">
+        </div>
+        <div class="setting-row">
+            <span>Yazı Tipi:</span>
+            <select id="font-select">
+                <option value="'Fira Code', monospace">Kodcu (Mono)</option>
+                <option value="'Segoe UI', sans-serif">Modern (Sans)</option>
+                <option value="'Georgia', serif">Klasik (Serif)</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<div id="main-content">
+    <div class="editor-header">
+        <input type="text" id="note-title" placeholder="Başlık...">
+    </div>
+    <div class="editor-container">
+        <div id="line-numbers">1</div>
+        <textarea id="note-body" placeholder="Yazmaya başla..." spellcheck="false"></textarea>
+    </div>
+    <div class="status-bar">
+        <span id="status-text">Hazır</span>
+        <span id="char-count">0 Karakter</span>
+        <button id="delete-btn" style="background:rgba(220, 53, 69, 0.8); border:none; color:white; cursor:pointer; padding:6px 12px; border-radius:4px; font-weight:bold;">
+        Notu Sil
+    </button>
+</div>
+
+<script>
+   // MASAÜSTÜ DOSYA SİSTEMİ BAĞLANTISI
+    const fs = require('fs');
+    const path = require('path');
+    const os = require('os');
+
+    // Notların kaydedileceği klasör: /home/melihemre/Documents/GunlukNotlarim
+    const saveDir = path.join(os.homedir(), 'Documents', 'GunlukNotlarim');
+
+    // Klasör yoksa oluştur
+    if (!fs.existsSync(saveDir)) {
+        fs.mkdirSync(saveDir, { recursive: true });
+    }
+
+    let currentNoteId = null;
+
+    const noteList = document.getElementById('note-list');
+    const noteTitle = document.getElementById('note-title');
+    const noteBody = document.getElementById('note-body');
+    const lineNumbers = document.getElementById('line-numbers');
+
+    function renderList() {
+        document.getElementById('delete-btn').onclick = () => {
+    // Eğer o an açık bir not varsa
+    if (currentNoteId) {
+        // Kullanıcıya son bir kez soralım (Yanlışlıkla silmemek için)
+        const onay = confirm(`"${currentNoteId.replace('.txt', '')}" notu bilgisayardan kalıcı olarak silinecek. Emin misin?`);
+        
+        if (onay) {
+            try {
+                // 1. Dosyayı fiziksel olarak sil
+                const dosyaYolu = path.join(saveDir, currentNoteId);
+                fs.unlinkSync(dosyaYolu);
+
+                // 2. Ekranı temizle
+                currentNoteId = null;
+                noteTitle.value = '';
+                noteBody.value = '';
+                
+                // 3. Listeyi ve satır numaralarını güncelle
+                renderList();
+                updateLines();
+                
+                document.getElementById('status-text').innerText = "Dosya başarıyla silindi.";
+            } catch (err) {
+                alert("Dosya silinirken bir hata oluştu: " + err.message);
+            }
+        }
+    } else {
+        alert("Önce silmek istediğin notu sol taraftan seçmelisin!");
+    }
+};
+        noteList.innerHTML = '';
+        try {
+            const files = fs.readdirSync(saveDir).filter(f => f.endsWith('.txt'));
+            files.sort((a, b) => {
+                return fs.statSync(path.join(saveDir, b)).mtime - fs.statSync(path.join(saveDir, a)).mtime;
+            });
+            
+            files.forEach(file => {
+                const stats = fs.statSync(path.join(saveDir, file));
+                const li = document.createElement('li');
+                li.className = `note-item ${file === currentNoteId ? 'active' : ''}`;
+                li.innerHTML = `<span class="date">${stats.mtime.toLocaleDateString()}</span> ${file.replace('.txt', '')}`;
+                li.onclick = () => loadNote(file);
+                noteList.appendChild(li);
+            });
+        } catch (err) { console.error("Liste yüklenemedi", err); }
+    }
+
+    function loadNote(filename) {
+        currentNoteId = filename;
+        const content = fs.readFileSync(path.join(saveDir, filename), 'utf-8');
+        noteTitle.value = filename.replace('.txt', '');
+        noteBody.value = content;
+        updateLines();
+        renderList();
+    }
+
+    function autoSave() {
+        let title = noteTitle.value.trim().replace(/[^a-z0-9]/gi, '_'); // Güvenli dosya adı
+        if (!title) title = "Basliksiz";
+        const filename = `${title}.txt`;
+        const content = noteBody.value;
+
+        // İsim değiştiyse eskiyi sil
+        if (currentNoteId && currentNoteId !== filename) {
+            try { fs.unlinkSync(path.join(saveDir, currentNoteId)); } catch(e){}
+        }
+
+        fs.writeFileSync(path.join(saveDir, filename), content);
+        currentNoteId = filename;
+        renderList();
+        document.getElementById('status-text').innerText = "Kaydedildi: " + new Date().toLocaleTimeString();
+    }
+
+    function updateLines() {
+        const lines = noteBody.value.split('\n').length;
+        lineNumbers.innerHTML = Array.from({length: lines}, (_, i) => i + 1).join('<br>');
+        document.getElementById('char-count').innerText = `${noteBody.value.length} Karakter`;
+    }
+
+    noteBody.addEventListener('scroll', () => lineNumbers.scrollTop = noteBody.scrollTop);
+    noteBody.oninput = () => { updateLines(); autoSave(); };
+    noteTitle.oninput = autoSave;
+
+    document.getElementById('new-note-btn').onclick = () => {
+        currentNoteId = null;
+        noteTitle.value = '';
+        noteBody.value = '';
+        updateLines();
+        noteTitle.focus();
+        renderList();
+    };
+
+    document.getElementById('delete-btn').onclick = () => {
+        if(currentNoteId && confirm("Bu notu bilgisayardan kalıcı olarak silmek istiyor musun?")) {
+            fs.unlinkSync(path.join(saveDir, currentNoteId));
+            currentNoteId = null;
+            noteTitle.value = '';
+            noteBody.value = '';
+            renderList();
+        }
+    };
+
+    renderList();
+</script>
+</body>
+</html>
